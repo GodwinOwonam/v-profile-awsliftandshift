@@ -1,0 +1,73 @@
+# Local dev backing services for vprofile.
+# Values match src/main/resources/application.properties (dev only, not for production).
+# The app resolves db01, mc01 and rmq01, so map them to localhost:
+#   echo "127.0.0.1 db01 mc01 rmq01" | sudo tee -a /etc/hosts
+services:
+  db01:
+    image: mysql:8.0
+    container_name: vprofile-db
+    environment:
+      MYSQL_ROOT_PASSWORD: admin123
+      MYSQL_DATABASE: accounts
+      MYSQL_USER: admin
+      MYSQL_PASSWORD: admin123
+    ports:
+      - "3306:3306"
+    volumes:
+      - vprofile-db-data:/var/lib/mysql
+      # Runs once, on first start of an empty volume
+      - ./src/main/resources/db_backup.sql:/docker-entrypoint-initdb.d/db_backup.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-padmin123"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mc01:
+    image: memcached:1.6-alpine
+    container_name: vprofile-memcached
+    ports:
+      - "11211:11211"
+
+  rmq01:
+    image: rabbitmq:3.13-management-alpine
+    container_name: vprofile-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: test
+      RABBITMQ_DEFAULT_PASS: test
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Version matches the elasticsearch-rest-high-level-client 7.10.2 in pom.xml.
+  # App connects over HTTP on localhost:9200 (elasticsearch.host/port).
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.10.2
+    container_name: vprofile-elasticsearch
+    environment:
+      discovery.type: single-node
+      cluster.name: vprofile
+      node.name: vprofilenode
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - vprofile-es-data:/usr/share/elasticsearch/data
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  vprofile-db-data:
+  vprofile-es-data:
